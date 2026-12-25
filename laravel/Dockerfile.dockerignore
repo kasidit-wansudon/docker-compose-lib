@@ -1,0 +1,17 @@
+# Everything in the context can end up in the image, so no secrets here.
+.git
+**/.env
+**/.env.*
+docker/app.env
+node_modules
+vendor
+public/build
+public/storage
+public/hot
+storage/app/*
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*.php
+bootstrap/cache/*.php
+tests

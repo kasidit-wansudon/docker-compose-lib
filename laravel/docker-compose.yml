@@ -1,0 +1,150 @@
+# Lives in the folder docker/ of a Laravel project, see the README.
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-app: &app
+  <<: *service
+  image: ${COMPOSE_PROJECT_NAME:-my-app}/app
+  build: &build
+    context: ..
+    dockerfile: docker/Dockerfile
+    target: app
+  init: true
+  cap_drop: [ALL]
+  networks: [frontend, backend]
+  volumes: ["uploads:/var/www/html/storage/app"]
+  # Everything else the application needs: mail, S3, API keys.
+  env_file:
+    - path: app.env
+      required: false
+  environment: &app-env
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_KEY: ${APP_KEY:?run new-env first}
+    APP_URL: ${APP_URL:-http://localhost}
+    LOG_CHANNEL: stderr
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_PORT: 3306
+    DB_DATABASE: ${DB_DATABASE:?}
+    DB_USERNAME: ${DB_USERNAME:?}
+    DB_PASSWORD: ${DB_PASSWORD:?run new-env first}
+    REDIS_HOST: redis
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?run new-env first}
+    CACHE_STORE: redis
+    SESSION_DRIVER: redis
+    QUEUE_CONNECTION: redis
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    mysql: { condition: service_healthy }
+    redis: { condition: service_healthy }
+
+services:
+  web:
+    <<: *service
+    image: ${COMPOSE_PROJECT_NAME:-my-app}/web
+    build: { <<: *build, target: web }
+    ports: ["${HTTP_PORT:-80}:80"]
+    networks: [frontend]
+    volumes: ["uploads:/var/www/html/storage/app:ro"]
+    depends_on:
+      app: { condition: service_healthy }
+    # /up is the health route of Laravel: the check goes through nginx, php-fpm
+    # and the framework.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    mem_limit: 128m
+
+  app:
+    <<: *app
+    # Caches the configuration when the container starts, because only then the
+    # environment is known.
+    command: ["sh", "-c", "php artisan optimize && exec php-fpm"]
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 512m
+
+  # Runs once at every "up", before anything that needs the tables.
+  migrate:
+    <<: *app
+    command: ["php", "artisan", "migrate", "--force"]
+    restart: "no"
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    mem_limit: 256m
+
+  queue:
+    <<: *app
+    command: ["php", "artisan", "queue:work", "--tries=3", "--timeout=60", "--max-time=3600"]
+    # Longer than one job may take, so that a deploy does not cut it off.
+    stop_grace_period: 70s
+    mem_limit: 256m
+
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    mem_limit: 256m
+
+  mysql:
+    <<: *service
+    image: mysql:8.4
+    networks: [backend]
+    volumes: ["mysql:/var/lib/mysql"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?run new-env first}
+      MYSQL_DATABASE: ${DB_DATABASE:?}
+      MYSQL_USER: ${DB_USERNAME:?}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+    # Over TCP. On the first start the image runs a temporary server that
+    # answers on the socket only and is stopped again.
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--silent", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    stop_grace_period: 60s
+    mem_limit: 1g
+
+  redis:
+    <<: *service
+    image: redis:8.12-alpine
+    networks: [backend]
+    volumes: ["redis:/data"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    # Jobs are in here: write them to disk and never throw them away when
+    # memory gets short.
+    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes --maxmemory 200mb --maxmemory-policy noeviction']
+    # redis-cli ends with 0 also when the password is wrong.
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    mem_limit: 256m
+
+networks:
+  frontend:
+  # No way out and no way in, except through the containers above.
+  backend:
+    internal: true
+
+volumes:
+  mysql:
+  redis:
+  uploads:

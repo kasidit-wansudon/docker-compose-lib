@@ -1,0 +1,26 @@
+#!/bin/sh
+# Writes FOLDER/.env from FOLDER/.env.example and fills in secrets.
+# Every line "SOMETHING_PASSWORD=" gets a random value, "APP_KEY=" a Laravel
+# key. An .env that is already there is never touched.
+set -eu
+
+[ $# -eq 1 ] || { echo "usage: $0 FOLDER" >&2; exit 2; }
+from=$1/.env.example
+to=$1/.env
+[ -f "$from" ] || { echo "$from does not exist" >&2; exit 1; }
+if [ -e "$to" ]; then
+	echo "$to exists, nothing was changed" >&2
+	exit 1
+fi
+
+umask 077
+trap 'rm -f "$to.new"' EXIT
+while IFS= read -r line || [ -n "$line" ]; do
+	case $line in
+	*_PASSWORD=) line=$line$(openssl rand -hex 24) ;; # hex needs no quoting in URLs, shells and YAML
+	APP_KEY=) line=${line}base64:$(openssl rand -base64 32) ;;
+	esac
+	printf '%s\n' "$line"
+done <"$from" >"$to.new"
+mv "$to.new" "$to"
+echo "wrote $to"
