@@ -62,14 +62,14 @@ tests:
           - exp_labels: { severity: warning }
             exp_annotations: { summary: less than 10% of the memory is available }
 
-  # Two processors: one works all the time, the other too or not at all.
+  # Two processors: one works all the time, the other 85% of it or not at all.
   - name: one busy processor of two is fine
     interval: 1m
     input_series:
       - { series: 'node_cpu_seconds_total{instance="half", cpu="0", mode="idle"}', values: "0x60" }
       - { series: 'node_cpu_seconds_total{instance="half", cpu="1", mode="idle"}', values: "0+60x60" }
       - { series: 'node_cpu_seconds_total{instance="busy", cpu="0", mode="idle"}', values: "0x60" }
-      - { series: 'node_cpu_seconds_total{instance="busy", cpu="1", mode="idle"}', values: "0+1x60" }
+      - { series: 'node_cpu_seconds_total{instance="busy", cpu="1", mode="idle"}', values: "0+9x60" }
     alert_rule_test:
       - eval_time: 45m
         alertname: CpuBusy
