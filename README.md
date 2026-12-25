@@ -37,7 +37,7 @@ The folder becomes `docker/` in your project:
 cp -R laravel ~/my-app/docker
 ./new-env ~/my-app/docker
 cd ~/my-app
-docker compose -f docker/docker-compose.yml up -d --build --wait
+docker compose -f docker/docker-compose.yml up -d --build
 ```
 
 - Set `COMPOSE_PROJECT_NAME`, `APP_URL` and `HTTP_PORT` in `docker/.env`. Volumes are named after the project name, so two projects need two names.

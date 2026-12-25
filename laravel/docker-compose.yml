@@ -129,7 +129,7 @@ services:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?}
     # Jobs are in here: write them to disk and never throw them away when
     # memory gets short.
-    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes --maxmemory 200mb --maxmemory-policy noeviction']
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}", "--appendonly", "yes", "--maxmemory", "200mb", "--maxmemory-policy", "noeviction"]
     # redis-cli ends with 0 also when the password is wrong.
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]

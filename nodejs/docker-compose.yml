@@ -67,7 +67,7 @@ services:
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?}
     # Only a cache: nothing on disk, and old entries make room for new ones.
-    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --save "" --maxmemory 100mb --maxmemory-policy allkeys-lru']
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?}", "--save", "", "--maxmemory", "100mb", "--maxmemory-policy", "allkeys-lru"]
     # redis-cli ends with 0 also when the password is wrong.
     healthcheck:
       test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]

@@ -151,7 +151,9 @@ if [[ $only == *node* ]] && have node npm mongod mongosh redis-server curl; then
 	is "node: list" '["first"]' "$(curl -s $url/notes)"
 	is "node: not a text" 400 "$(status -d '{"text":{"$ne":1}}' $url/notes)"
 	is "node: broken JSON" 400 "$(status -d '{' $url/notes)"
-	for _ in $(seq 30); do last=$(status -d '{"text":"x"}' $url/notes); done
+	# The limit counts per minute of the clock: do not start at the end of one.
+	while [ "$(date +%S)" -gt 40 ]; do sleep 1; done
+	for _ in $(seq 31); do last=$(status -d '{"text":"x"}' $url/notes); done
 	is "node: more than 30 in a minute" 429 "$last"
 	stop "$redis"
 	is "node: works without Redis" 201 "$(status -d '{"text":"last"}' $url/notes)"

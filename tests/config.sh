@@ -15,6 +15,8 @@ for stack in $stacks; do
 
 	rule "images have a version" "$each"'(.value.build | not) and (.value.image | test(":v?[0-9]+\\.[0-9]+") | not)'"$name"
 	rule "there is a health check" "$each"'(.value.healthcheck | not) and (.key | IN("migrate", "queue", "scheduler", "phpmyadmin", "redisinsight") | not)'"$name"
+	# The image gives up root only when the command is redis-server itself.
+	rule "Redis does not run as root" "$each"'.key == "redis" and .value.command[0] != "redis-server"'"$name"
 	rule "restart after a crash" "$each"'.key != "migrate" and .value.restart != "unless-stopped"'"$name"
 	rule "memory is limited" "$each"'.value.mem_limit | not'"$name"
 	rule "nobody waits for a container that is only started" \
