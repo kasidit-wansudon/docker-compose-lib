@@ -1,0 +1,86 @@
+x-service: &service
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  app:
+    <<: *service
+    build: .
+    # node does not react to signals as process 1; init passes them on.
+    init: true
+    ports: ["${HTTP_PORT:-3000}:3000"]
+    networks: [frontend, backend]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    environment:
+      DB_HOST: mongo
+      DB_DATABASE: ${DB_DATABASE:?}
+      DB_USERNAME: ${DB_USERNAME:?}
+      DB_PASSWORD: ${DB_PASSWORD:?run new-env first}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run new-env first}
+    depends_on:
+      mongo: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 256m
+
+  mongo:
+    <<: *service
+    image: mongo:8.0
+    networks: [backend]
+    volumes:
+      - mongo:/data/db
+      # Runs once, when the volume is empty.
+      - ./mongo-init:/docker-entrypoint-initdb.d:ro
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?run new-env first}
+      MONGO_INITDB_DATABASE: ${DB_DATABASE:?}
+      APP_USERNAME: ${DB_USERNAME:?}
+      APP_PASSWORD: ${DB_PASSWORD:?}
+    # Not 127.0.0.1: while the image creates the users, a temporary server
+    # listens there and only there.
+    healthcheck:
+      test: ["CMD-SHELL", 'mongosh --quiet "mongodb://$$HOSTNAME:27017/" --eval "quit(db.adminCommand({ ping: 1 }).ok ? 0 : 1)"']
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    stop_grace_period: 60s
+    # MongoDB takes half of the memory it sees for its cache.
+    mem_limit: 1g
+
+  redis:
+    <<: *service
+    image: redis:8.12-alpine
+    networks: [backend]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    # Only a cache: nothing on disk, and old entries make room for new ones.
+    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --save "" --maxmemory 100mb --maxmemory-policy allkeys-lru']
+    # redis-cli ends with 0 also when the password is wrong.
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    mem_limit: 128m
+
+networks:
+  frontend:
+  # No way out and no way in, except through the app.
+  backend:
+    internal: true
+
+volumes:
+  mongo:

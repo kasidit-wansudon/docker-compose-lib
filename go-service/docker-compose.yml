@@ -1,0 +1,79 @@
+x-service: &service
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  app:
+    <<: *service
+    build: .
+    ports: ["${HTTP_PORT:-8080}:8080"]
+    networks: [frontend, backend]
+    # A static binary needs no writable files, no rights and no shell.
+    read_only: true
+    cap_drop: [ALL]
+    environment:
+      DB_ADDR: mysql:3306
+      DB_DATABASE: ${DB_DATABASE:?}
+      DB_USERNAME: ${DB_USERNAME:?}
+      DB_PASSWORD: ${DB_PASSWORD:?run new-env first}
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run new-env first}
+    depends_on:
+      mysql: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    # The image has no curl. The program asks itself.
+    healthcheck:
+      test: ["CMD", "/app", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    mem_limit: 128m
+
+  mysql:
+    <<: *service
+    image: mysql:8.4
+    networks: [backend]
+    volumes: ["mysql:/var/lib/mysql"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?run new-env first}
+      MYSQL_DATABASE: ${DB_DATABASE:?}
+      MYSQL_USER: ${DB_USERNAME:?}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+    # Over TCP. On the first start the image runs a temporary server that
+    # answers on the socket only and is stopped again.
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--silent", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    stop_grace_period: 60s
+    mem_limit: 1g
+
+  redis:
+    <<: *service
+    image: redis:8.12-alpine
+    networks: [backend]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?}
+    # Only a cache: nothing on disk, and old entries make room for new ones.
+    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --save "" --maxmemory 100mb --maxmemory-policy allkeys-lru']
+    # redis-cli ends with 0 also when the password is wrong.
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    mem_limit: 128m
+
+networks:
+  frontend:
+  # No way out and no way in, except through the app.
+  backend:
+    internal: true
+
+volumes:
+  mysql:
