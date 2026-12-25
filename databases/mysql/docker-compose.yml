@@ -1,0 +1,37 @@
+# For development: both ports are open on this machine only.
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    ports: ["127.0.0.1:${MYSQL_PORT:-3306}:3306"]
+    volumes: ["mysql:/var/lib/mysql"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?run new-env first}
+      MYSQL_DATABASE: ${DB_DATABASE:?}
+      MYSQL_USER: ${DB_USERNAME:?}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?run new-env first}
+    # Over TCP. On the first start the image runs a temporary server that
+    # answers on the socket only and is stopped again.
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "--silent", "-h", "127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    stop_grace_period: 60s
+    mem_limit: 1g
+
+  phpmyadmin:
+    image: phpmyadmin:5.2
+    restart: unless-stopped
+    ports: ["127.0.0.1:${PHPMYADMIN_PORT:-8080}:80"]
+    # Asks for user and password, it does not know them.
+    environment:
+      PMA_HOST: mysql
+      UPLOAD_LIMIT: 64M
+    depends_on:
+      mysql: { condition: service_healthy }
+    mem_limit: 256m
+
+volumes:
+  mysql:

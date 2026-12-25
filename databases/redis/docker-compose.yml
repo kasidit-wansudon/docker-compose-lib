@@ -1,0 +1,35 @@
+# For development: both ports are open on this machine only.
+services:
+  redis:
+    image: redis:8.12-alpine
+    restart: unless-stopped
+    ports: ["127.0.0.1:${REDIS_PORT:-6379}:6379"]
+    volumes: ["redis:/data"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?run new-env first}
+    command: ["sh", "-c", 'exec redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes']
+    # redis-cli ends with 0 also when the password is wrong.
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    mem_limit: 256m
+
+  redisinsight:
+    image: redis/redisinsight:3.12
+    restart: unless-stopped
+    # It has no login and knows the password: never open this port to others.
+    ports: ["127.0.0.1:${REDISINSIGHT_PORT:-8001}:5540"]
+    volumes: ["redisinsight:/data"]
+    environment:
+      RI_REDIS_HOST: redis
+      RI_REDIS_PORT: 6379
+      RI_REDIS_PASSWORD: ${REDIS_PASSWORD:?}
+    depends_on:
+      redis: { condition: service_healthy }
+    mem_limit: 512m
+
+volumes:
+  redis:
+  redisinsight:

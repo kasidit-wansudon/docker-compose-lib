@@ -1,0 +1,78 @@
+# promtool test rules monitoring/alerts_test.yml
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+
+tests:
+  - name: a target that is down for a moment is no alert
+    interval: 1m
+    input_series:
+      - { series: 'up{job="machine", instance="a"}', values: "1 0 1 1 0x10" }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: TargetDown }
+      - eval_time: 8m
+        alertname: TargetDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: machine, instance: a }
+            exp_annotations: { summary: machine on a does not answer }
+
+  # 100 GB. "full" loses 100 MB a minute and has 20 GB left after 8 hours,
+  # "steady" has as little but does not change, "roomy" shrinks as fast but is
+  # still half empty.
+  - name: only a disk that fills up is reported early
+    interval: 1m
+    input_series:
+      - { series: 'node_filesystem_size_bytes{mountpoint="/full", fstype="ext4"}', values: "100e9x600" }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/full", fstype="ext4"}', values: "68e9-100e6x600" }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/steady", fstype="ext4"}', values: "100e9x600" }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/steady", fstype="ext4"}', values: "20e9x600" }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/roomy", fstype="ext4"}', values: "200e9x600" }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/roomy", fstype="ext4"}', values: "148e9-100e6x600" }
+    alert_rule_test:
+      - eval_time: 8h
+        alertname: DiskFullSoon
+        exp_alerts:
+          - exp_labels: { severity: warning, mountpoint: /full, fstype: ext4 }
+            exp_annotations: { summary: /full is full within a day }
+      - { eval_time: 8h, alertname: DiskAlmostFull }
+
+  - name: almost full, but not a temporary file system
+    interval: 1m
+    input_series:
+      - { series: 'node_filesystem_size_bytes{mountpoint="/", fstype="ext4"}', values: "100x20" }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/", fstype="ext4"}', values: "4x20" }
+      - { series: 'node_filesystem_size_bytes{mountpoint="/run", fstype="tmpfs"}', values: "100x20" }
+      - { series: 'node_filesystem_avail_bytes{mountpoint="/run", fstype="tmpfs"}', values: "0x20" }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DiskAlmostFull
+        exp_alerts:
+          - exp_labels: { severity: critical, mountpoint: /, fstype: ext4 }
+            exp_annotations: { summary: / has 4% left }
+
+  - name: memory
+    interval: 1m
+    input_series:
+      - { series: "node_memory_MemTotal_bytes", values: "100x30" }
+      - { series: "node_memory_MemAvailable_bytes", values: "9x30" }
+    alert_rule_test:
+      - { eval_time: 9m, alertname: MemoryLow }
+      - eval_time: 11m
+        alertname: MemoryLow
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations: { summary: less than 10% of the memory is available }
+
+  # Two processors: one works all the time, the other too or not at all.
+  - name: one busy processor of two is fine
+    interval: 1m
+    input_series:
+      - { series: 'node_cpu_seconds_total{instance="half", cpu="0", mode="idle"}', values: "0x60" }
+      - { series: 'node_cpu_seconds_total{instance="half", cpu="1", mode="idle"}', values: "0+60x60" }
+      - { series: 'node_cpu_seconds_total{instance="busy", cpu="0", mode="idle"}', values: "0x60" }
+      - { series: 'node_cpu_seconds_total{instance="busy", cpu="1", mode="idle"}', values: "0+1x60" }
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: CpuBusy
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: busy }
+            exp_annotations: { summary: the processors have been busy for half an hour }

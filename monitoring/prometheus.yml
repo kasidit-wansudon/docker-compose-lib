@@ -1,0 +1,20 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files: [alerts.yml]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+
+  - job_name: machine
+    static_configs:
+      - targets: [node-exporter:9100]
+
+  # An application of yours, in a container that is on the network
+  # monitoring_default as well:
+  # - job_name: my-app
+  #   static_configs:
+  #     - targets: [my-app:8080]
