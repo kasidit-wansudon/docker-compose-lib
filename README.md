@@ -51,14 +51,14 @@ docker compose -f docker/docker-compose.yml up -d --build
 - **A missing secret stops everything.** `${DB_PASSWORD:?}` gives an error instead of a database with an empty password.
 - **Health checks do not believe the first start.** The MySQL and MongoDB images start a temporary server, create users and stop it again. The checks ask in a way that only the final server answers, so nothing connects too early. `redis-cli ping` reports success even with a wrong password, therefore the answer is compared.
 - **The database network is `internal`.** MySQL, MongoDB and Redis in the three application stacks have no port on the host and no way to the internet.
-- **Redis for jobs is not Redis for a cache.** In Laravel it writes to disk and refuses new data when memory is short, otherwise jobs would be lost. In the other two it forgets the oldest entries.
+- **Redis for jobs is not Redis for a cache.** In Laravel it writes to disk and refuses new data when memory is short, otherwise jobs would be lost. In the other two it drops what was not used for the longest time.
 - **nginx asks for the address of PHP again.** Otherwise it answers 502 after only the PHP container was replaced.
 - **Files uploaded by users** are never run as PHP and are sent with a policy that stops scripts in SVG and HTML.
 - **Disk alerts look at the trend**, not only at the percentage.
 
 ## Limits
 
-- For one machine. There is no TLS: put a proxy with a certificate in front, and set `HTTP_PORT=127.0.0.1:8080` so that only the proxy reaches the stack. Docker opens published ports past `ufw`.
+- For one machine. There is no TLS: put a proxy with a certificate in front, and set `HTTP_PORT=127.0.0.1:8080` so that only the proxy reaches the stack. Your code then has to be told to trust that proxy: `trustProxies` in Laravel, and in the Node.js service the address that the limit counts. Docker opens published ports past `ufw`.
 - No backups. Volumes survive `docker compose down` but not `down -v` or a broken disk.
 - Alerts are shown in Prometheus and Grafana. Nobody gets a message until you connect Alertmanager or a Grafana contact point.
 - node-exporter runs in a container and does not report network traffic. It needs Linux.

@@ -53,8 +53,12 @@ func run() error {
 		return err
 	}
 	a := &app{
-		db:    sql.OpenDB(connector),
-		cache: redis.NewClient(&redis.Options{Addr: os.Getenv("REDIS_ADDR"), Password: os.Getenv("REDIS_PASSWORD")}),
+		db: sql.OpenDB(connector),
+		// A cache that hangs must not hold up a request for long.
+		cache: redis.NewClient(&redis.Options{
+			Addr: os.Getenv("REDIS_ADDR"), Password: os.Getenv("REDIS_PASSWORD"),
+			DialTimeout: time.Second, ReadTimeout: 500 * time.Millisecond, MaxRetries: -1,
+		}),
 	}
 	defer a.db.Close()
 	defer a.cache.Close()
@@ -73,7 +77,7 @@ func run() error {
 	mux.HandleFunc("GET /healthz", a.health)
 	mux.HandleFunc("GET /notes", a.list)
 	mux.HandleFunc("POST /notes", a.add)
-	srv := &http.Server{Addr: listenAddr(), Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Addr: listenAddr(), Handler: mux, ReadTimeout: 10 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
 	slog.Info("listening", "addr", srv.Addr)
@@ -148,7 +152,9 @@ func (a *app) add(w http.ResponseWriter, r *http.Request) {
 		fail(w, err)
 		return
 	}
-	if err := a.cache.Del(r.Context(), cacheKey).Err(); err != nil {
+	// Also when the visitor has gone. A list that is being read right now can
+	// still put back the old one, for a minute at most.
+	if err := a.cache.Del(context.WithoutCancel(r.Context()), cacheKey).Err(); err != nil {
 		slog.Warn("redis", "error", err)
 	}
 	reply(w, http.StatusCreated, in)

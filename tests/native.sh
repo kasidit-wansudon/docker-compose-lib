@@ -50,7 +50,8 @@ if [[ $only == *laravel* ]] && have nginx php php-fpm curl; then
 	sed -e "s#listen 80;#listen 127.0.0.1:$base;#" -e "s#app:9000#127.0.0.1:$((base + 1))#" -e "s#/var/www/html#$app#" "$root/laravel/nginx.conf" >"$tmp/site.conf"
 	params=$(dirname "$(nginx -V 2>&1 | tr ' ' '\n' | sed -n 's/--conf-path=//p')")
 	mkdir "$tmp/nginx"
-	cp "$params/fastcgi_params" "$tmp/fastcgi_params"
+	# Homebrew adds a line for HTTP_PROXY that the nginx image does not have.
+	grep -v HTTP_PROXY "$params/fastcgi_params" >"$tmp/fastcgi_params"
 	cat >"$tmp/nginx.conf" <<-CONF
 		daemon off; pid $tmp/nginx.pid; error_log $tmp/nginx.log;
 		events {}
@@ -112,6 +113,9 @@ if [[ $only == *go* ]] && have go mysqld mysqladmin mysql redis-server curl; the
 	is "go: list again, from the cache" 1 "$(curl -si $url/notes | grep -ci '^x-cache: hit')"
 	status -d '{"text":"second"}' $url/notes >/dev/null
 	is "go: a new note is seen at once" '["second","first"]' "$(curl -s $url/notes)"
+	kill -STOP "$redis"
+	is "go: Redis that hangs costs little time" '["second","first"]' "$(curl -s -m 3 $url/notes)"
+	kill -CONT "$redis"
 	stop "$redis"
 	is "go: works without Redis" '["second","first"]' "$(curl -s $url/notes)"
 	is "go: is healthy without Redis" '200 {"mysql":"ok","redis":"down"}' "$(status $url/healthz) $(cat "$tmp/body")"
@@ -151,6 +155,9 @@ if [[ $only == *node* ]] && have node npm mongod mongosh redis-server curl; then
 	is "node: list" '["first"]' "$(curl -s $url/notes)"
 	is "node: not a text" 400 "$(status -d '{"text":{"$ne":1}}' $url/notes)"
 	is "node: broken JSON" 400 "$(status -d '{' $url/notes)"
+	head -c 200000 /dev/zero | tr '\0' x >"$tmp/big"
+	is "node: far too much" 400 "$(status --data-binary "@$tmp/big" $url/notes)"
+	is "node: 500 characters of three bytes" 201 "$(status -d "{\"text\":\"$(printf 'ก%.0s' $(seq 500))\"}" $url/notes)"
 	# The limit counts per minute of the clock: do not start at the end of one.
 	while [ "$(date +%S)" -gt 40 ]; do sleep 1; done
 	for _ in $(seq 31); do last=$(status -d '{"text":"x"}' $url/notes); done

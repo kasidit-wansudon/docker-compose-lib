@@ -28,6 +28,8 @@ async function health() {
   return [db.status === "fulfilled" ? 200 : 503, { mongo: word(db), redis: word(cache) }];
 }
 
+// Behind a proxy every request has the address of the proxy: take the visitor
+// from the header it sets, and only if nobody can go around the proxy.
 async function tooMany(address) {
   try {
     const key = `writes:${address}:${Math.floor(Date.now() / 60_000)}`;
@@ -39,6 +41,7 @@ async function tooMany(address) {
 }
 
 async function readJSON(req) {
+  req.setEncoding("utf8"); // a character may be split between two chunks
   let body = "";
   for await (const chunk of req) {
     body += chunk;
