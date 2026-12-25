@@ -1,7 +1,3 @@
-*.env
-.env*
-*.tfstate
-*.tfstate.backup
-.terraform/
-__pycache__/
-*.log
+.env
+!go.sum
+!package-lock.json
